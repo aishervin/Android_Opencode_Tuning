@@ -1,0 +1,27 @@
+{
+  "default": {
+    "name": "LLM7 Auto (FREE)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true
+    },
+    "limit": {
+      "context": 131072,
+      "output": 32768
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  }
+}

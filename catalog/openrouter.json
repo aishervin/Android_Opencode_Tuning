@@ -1,0 +1,77 @@
+{
+  "deepseek/deepseek-chat-v3-0324:free": {
+    "name": "DeepSeek V3 (OpenRouter, FREE)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true
+    },
+    "limit": {
+      "context": 163840,
+      "output": 16384
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "meta-llama/llama-3.3-70b-instruct:free": {
+    "name": "Llama 3.3 70B (OpenRouter, FREE)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true
+    },
+    "limit": {
+      "context": 131072,
+      "output": 16384
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "qwen/qwen-2.5-coder-32b-instruct:free": {
+    "name": "Qwen2.5 Coder 32B (OpenRouter, FREE)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true
+    },
+    "limit": {
+      "context": 131072,
+      "output": 16384
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  }
+}

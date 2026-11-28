@@ -1,0 +1,52 @@
+{
+  "mistral-large-latest": {
+    "name": "Mistral Large (latest)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true
+    },
+    "limit": {
+      "context": 131072,
+      "output": 32768
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "ministral-8b-latest": {
+    "name": "Ministral 8B (latest)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true
+    },
+    "limit": {
+      "context": 131072,
+      "output": 16384
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  }
+}

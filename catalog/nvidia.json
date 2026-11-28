@@ -1,0 +1,335 @@
+{
+  "nvidia/nemotron-3.5-bolt-e4b": {
+    "name": "01 · Nemotron 3.5 Bolt E4B (سبک‌ترین، فوق سریع)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true
+    },
+    "limit": {
+      "context": 131072,
+      "output": 32768
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "nvidia/nemotron-3.5-lightning-30b-a3b": {
+    "name": "02 · Nemotron 3.5 Lightning 30B-A3B (MoE سریع)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 262144,
+      "output": 32768
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "nvidia/riva-translate-4b-instruct-v2": {
+    "name": "03 · Riva Translate 4B (مترجم/ترجمه)",
+    "capabilities": {
+      "tools": false,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true
+    },
+    "limit": {
+      "context": 32768,
+      "output": 8192
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": {
+    "name": "04 · Nemotron 3 Nano Omni 30B-A3B (متن+تصویر+صدا+ویدیو)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 131072,
+      "output": 32768
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "poolside/laguna-xs-2.1": {
+    "name": "05 · Poolside Laguna XS 2.1 (کد)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true
+    },
+    "limit": {
+      "context": 131072,
+      "output": 32768
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "minimaxai/minimax-m3.1-flash": {
+    "name": "06 · MiniMax M3.1 Flash (1M context)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 1048576,
+      "output": 131072
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "z-ai/glm-5.3-flash": {
+    "name": "07 · GLM 5.3 Flash (1M context)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 1310720,
+      "output": 131072
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "stepfun-ai/step-5-preview": {
+    "name": "08 · StepFun Step-5 Preview",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 262144,
+      "output": 65536
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "nvidia/nemotron-3.5-super-vl-120b-a12b": {
+    "name": "09 · Nemotron 3.5 Super VL 120B-A12B (بینایی/تصویر)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 262144,
+      "output": 32768
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "moonshotai/kimi-k3.1-pro": {
+    "name": "10 · Kimi K3.1 Pro (1M context، ابزار، تفکر)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 1048576,
+      "output": 131072
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "mistralai/mistral-large-4-1t-a52b": {
+    "name": "11 · Mistral Large 4 (1T MoE، سنگین)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 262144,
+      "output": 65536
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  },
+  "nvidia/nemotron-3-ultra-550b-a55b": {
+    "name": "12 · Nemotron 3 Ultra 550B-A55B (سنگین‌ترین/کندترین)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 1048576,
+      "output": 131072
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  }
+}

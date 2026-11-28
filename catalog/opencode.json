@@ -1,0 +1,31 @@
+{
+  "big-pickle": {
+    "name": "Big Pickle (OpenCode Zen)",
+    "capabilities": {
+      "tools": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text"
+      ],
+      "temperature": true,
+      "reasoning": {
+        "supported": true
+      }
+    },
+    "limit": {
+      "context": 1048576,
+      "output": 65536
+    },
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    }
+  }
+}

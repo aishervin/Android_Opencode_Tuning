@@ -1,0 +1,420 @@
+#!/usr/bin/env bash
+# shen-bank — portable key-bank manager for OpenCode (Termux / proot / Linux)
+# One CLI: setup · provider · key · up/down/restart/status/health · models sync · watchdog
+set -u
+KB_HOME="${KB_HOME:-$HOME/.config/keybank}"
+BIN_DIR="$KB_HOME/bin"
+CONF_DIR="$KB_HOME/providers"
+KEYS_DIR="$KB_HOME/keys"
+MODELS_DIR="$KB_HOME/models"
+TUNING_DIR="$KB_HOME/tuning"
+CATALOG_DIR="$KB_HOME/catalog"
+LOG_DIR="${BANK_LOG_DIR:-$HOME/.local/share/opencode/log}"
+STATE_DIR="$KB_HOME/state"
+SELF="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+SRC_DIR="${SHEN_BANK_SRC:-$(cd "$(dirname "$SELF")/.." && pwd)}"
+EDITOR="$KB_HOME/lib/jsonc-edit.js"
+
+export PATH="$HOME/.local/bin:$PATH"
+
+die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+say() { printf '\033[36m[shen-bank]\033[0m %s\n' "$*"; }
+ok() { printf '\033[32m  ✓\033[0m %s\n' "$*"; }
+warn() { printf '\033[33m  !\033[0m %s\n' "$*"; }
+
+mkdir -p "$CONF_DIR" "$KEYS_DIR" "$MODELS_DIR" "$TUNING_DIR" "$LOG_DIR" "$STATE_DIR"
+[ -d "$CATALOG_DIR" ] || CATALOG_DIR="$SRC_DIR/catalog"
+[ -f "$EDITOR" ] || EDITOR="$SRC_DIR/lib/jsonc-edit.js"
+
+# ---------- platform ----------
+plat() {
+  case "$(uname -o 2>/dev/null || uname -s)" in
+    Android) echo termux ;;
+    *) if [ -n "${PROOT_TMP_DIR:-}" ] || [ -f /etc/debian_version ]; then echo proot; else echo linux; fi ;;
+  esac
+}
+NODE_OK() { command -v node >/dev/null 2>&1; }
+cfg_path() {
+  local c="$HOME/.config/opencode"
+  if [ -n "${OPENCODE_CONFIG:-}" ]; then echo "$OPENCODE_CONFIG"; return; fi
+  for f in "$c/opencode.jsonc" "$c/opencode.json" "$c/config.json"; do [ -f "$f" ] && { echo "$f"; return; }; done
+  echo "$c/opencode.jsonc"
+}
+
+# ---------- registry ----------
+confs() { for f in "$CONF_DIR"/*.conf; do [ -e "$f" ] || continue; printf '%s\n' "$f"; done; }
+cget() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -1; }
+cname() { cget "$1" NAME; }
+cport() { cget "$1" PORT; }
+cbase() { cget "$1" BASE; }
+ckeys() { cget "$1" KEYS; }
+cmodels() { cget "$1" MODELS; }
+ctune() { cget "$1" TUNING; }
+conf_by_name() { local f; for f in $(confs); do [ "$(cname "$f")" = "$1" ] && { echo "$f"; return 0; }; done; return 1; }
+
+port_up() { curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$1/health" 2>/dev/null | grep -qE '^(2|4|5)'; }
+port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && exec 3<&- 3>&-; }
+port_claimed() { local f; for f in $(confs); do [ "$(cport "$f")" = "$1" ] && return 0; done; return 1; }
+free_port() {
+  local p="${1:-8100}"
+  while port_claimed "$p" || port_busy "$p"; do p=$((p+1)); [ $p -gt 8999 ] && die "no free port in 8100-8999"; done
+  echo "$p"
+}
+has_keys() { local k; k=$(cget "$1" KEYS); [ -f "$k" ] && grep -q '^KEYS="[^"]' "$k"; }
+mask() { local k="$1"; if [ ${#k} -le 12 ]; then echo "$k"; else echo "${k:0:6}…${k: -4}"; fi; }
+
+# ---------- service ----------
+start_one() {
+  local f="$1" n p b k t
+  n=$(cname "$f"); p=$(cport "$f"); b=$(cbase "$f"); k=$(ckeys "$f"); t=$(ctune "$f")
+  has_keys "$f" || { say "$n: no keys yet, skipped"; return 0; }
+  if port_up "$p"; then ok "$n already up on :$p"; return 0; fi
+  BANK_TUNING="${t:-}" BANK_LOG_DIR="$LOG_DIR" bash "$BIN_DIR/key-proxy-start.sh" "$n" "$p" "$b" "$k" 2>/dev/null | sed 's/^/  /'
+}
+stop_one() {
+  local f="$1" n p
+  n=$(cname "$f"); p=$(cport "$f")
+  for pf in "${TMPDIR:-/tmp}/$n-proxy-supervisor.pid" "${TMPDIR:-/tmp}/proxy-$p.pid"; do
+    [ -f "$pf" ] && { kill "$(cat "$pf" 2>/dev/null)" 2>/dev/null; rm -f "$pf"; }
+  done
+  say "$n: stopped"
+}
+cmd_up() { for f in $(confs); do start_one "$f"; done; termux-wake-lock 2>/dev/null || true; }
+cmd_down() { for f in $(confs); do stop_one "$f"; done; }
+cmd_restart() {
+  if [ $# -ge 1 ]; then
+    local f; f=$(conf_by_name "$1") || die "unknown provider '$1'"
+    stop_one "$f"; sleep 1; start_one "$f"
+  else cmd_down; sleep 1; cmd_up; fi
+}
+cmd_status() {
+  local f n p k
+  for f in $(confs); do
+    n=$(cname "$f"); p=$(cport "$f")
+    if ! has_keys "$f"; then printf '  %-14s SKIP   (no key)  :%s\n' "$n" "$p"; continue; fi
+    if port_up "$p"; then printf '  %-14s UP     http://127.0.0.1:%s/v1\n' "$n" "$p"
+    else printf '  %-14s DOWN   (:%s)\n' "$n" "$p"; fi
+  done
+}
+cmd_health() {
+  local f n p k
+  for f in $(confs); do
+    n=$(cname "$f"); p=$(cport "$f")
+    port_up "$p" || continue
+    curl -s -m 4 "http://127.0.0.1:$p/health" | NODE_OK && node -e '
+let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);
+console.log("  "+process.argv[1].padEnd(14)+" keys="+j.keys+" sticky=#"+(j.sticky||1)+
+ (j.totals?(" rotated="+j.totals.rotated+" waited="+j.totals.waited+" exhausted="+j.totals.exhausted):""));
+for(const c of (j.cooldowns||[]).slice(0,3))console.log("                  cooldown key#"+c.key+" "+c.masked+" model="+(c.model||"-")+" retry="+c.retry_in_s+"s");
+}catch(e){console.log("  "+process.argv[1]+" (bad json)")}})' "$n"
+  done
+}
+
+# ---------- config apply ----------
+apply_provider() {
+  local name="$1" cfg base models nfmt display
+  local f; f=$(conf_by_name "$name") || die "unknown provider '$name'"
+  base=$(cbase "$f"); models=$(cmodels "$f")
+  cfg=$(cfg_path)
+  if [ ! -f "$cfg" ]; then
+    mkdir -p "$(dirname "$cfg")"
+    printf '{\n  "$schema": "https://opencode.ai/config.json"\n}\n' > "$cfg"
+  fi
+  [ -f "$cfg" ] && cp -a "$cfg" "$cfg.bak-keybank-$(date +%Y%m%d-%H%M%S)" 2>/dev/null
+  ls -1t "$cfg".bak-keybank-* 2>/dev/null | tail -n +6 | xargs -r rm -f 2>/dev/null
+  local fmtarg="${OPENCODE_CFG_FORMAT:-auto}"
+  if ! NODE_OK; then warn "node missing: provider '$name' not written to $cfg"; return 1; fi
+  node "$EDITOR" upsert "$cfg" "$name" "${models:--}" "$base" "$fmtarg" "$name" || { warn "config edit failed for '$name'"; return 1; }
+  ok "opencode config updated: provider '$name' -> $base"
+}
+
+# ---------- models ----------
+models_sync() {
+  local name="$1" ctx="${2:-131072}" tools="${3:-yes}"
+  local f; f=$(conf_by_name "$name") || die "unknown provider '$name'"
+  local base keys k first
+  base=$(cbase "$f"); keys=$(ckeys "$f")
+  has_keys "$f" || die "$name has no keys — add one first: shen-bank key add $name <key>"
+  first=$(sed -n 's/^KEYS="//; s/"$//p' "$keys" | cut -d, -f1)
+  say "fetching $base/models ..."
+  local raw
+  raw=$(curl -s -m 25 "$base/models" -H "Authorization: Bearer $first") || die "cannot reach $base/models"
+  printf '%s' "$raw" | node -e '
+let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{
+ const ctx=Number(process.argv[1]), tools=process.argv[2]==="yes";
+ let j; try{j=JSON.parse(d)}catch(e){console.error("bad json from upstream");process.exit(1)}
+ const list=Array.isArray(j.data)?j.data:(Array.isArray(j)?j:[{id:j.id||"default"}]);
+ const skip=/(embed|rerank|guard|safety|clip|retriev|pii|detector|calibration)/i;
+ const out={}; let n=0;
+ for(const m of list){const id=m.id||m.name; if(!id||skip.test(id))continue;
+  out[id]={name:id,capabilities:{tools,input:["text"],output:["text"],temperature:true},limit:{context:ctx,output:Math.min(32768,ctx)},cost:{input:0,output:0,cache:{read:0,write:0}}};n++}
+ process.stdout.write(JSON.stringify(out,null,2));
+ console.error("models: "+n);
+})' "$ctx" "$tools" > "$MODELS_DIR/$name.json" || die "model list parse failed"
+  printf 'MODELS=%s\n' "$MODELS_DIR/$name.json" >> "$f"
+  # rewrite conf without duplicate MODELS lines
+  awk '!seen[$0]++' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  ok "$(node -e "console.log(Object.keys(require('$MODELS_DIR/$name.json')).length)") models written to models/$name.json"
+  apply_provider "$name"
+}
+
+# ---------- provider ----------
+cmd_provider() {
+  local sub="${1:-list}"; shift || true
+  case "$sub" in
+    list)
+      printf '  %-14s %-6s %-8s %s\n' PROVIDER PORT KEYS UPSTREAM
+      local f n p k
+      for f in $(confs); do
+        n=$(cname "$f"); p=$(cport "$f"); k=$(cget "$f" KEYS)
+        local cnt=0; [ -f "$k" ] && cnt=$(sed -n 's/^KEYS="//; s/"$//p' "$k" | tr ',' '\n' | grep -c . || true)
+        printf '  %-14s %-6s %-8s %s\n' "$n" "$p" "$cnt" "$(cbase "$f")"
+      done ;;
+    add)
+      local name="${1:-}"; shift || true
+      [ -n "$name" ] || die "usage: shen-bank provider add <name> --base URL [--port N] [--catalog NAME|--models FILE] [--display TEXT] [--no-config] [--force]"
+      local base="" port="" catalog="" modelsfile="" display="" apply=1 force=0
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --base) base="$2"; shift 2 ;;
+          --port) port="$2"; shift 2 ;;
+          --catalog) catalog="$2"; shift 2 ;;
+          --models) modelsfile="$2"; shift 2 ;;
+          --display) display="$2"; shift 2 ;;
+          --no-config) apply=0; shift ;;
+          --force) force=1; shift ;;
+          *) die "unknown option $1" ;;
+        esac
+      done
+      [ -n "$base" ] || die "--base is required"
+      [ -n "$display" ] || display="$name"
+      if conf_by_name "$name" >/dev/null; then
+        [ "$force" = 1 ] || die "provider '$name' exists (use --force to overwrite)"
+        local oldf; oldf=$(conf_by_name "$name")
+      fi
+      [ -n "$port" ] || port=$(free_port 8100)
+      if local ex; ex=$(conf_by_name "$name" 2>/dev/null); then
+        [ "$(cport "$ex")" = "$port" ] || port_claimed "$port" && die "port $port already used by another provider"
+      else
+        port_claimed "$port" && die "port $port already used by another provider"
+      fi
+      mkdir -p "$KEYS_DIR" "$MODELS_DIR" "$TUNING_DIR"
+      local kf="$KEYS_DIR/$name.env"
+      [ -f "$kf" ] || printf '# API keys for %s (rotation left->right)\nKEYS=""\n' "$name" > "$kf"
+      chmod 600 "$kf"
+      # models
+      local mf="$MODELS_DIR/$name.json"
+      if [ -n "$modelsfile" ]; then cp "$modelsfile" "$mf"
+      elif [ -n "$catalog" ]; then
+        local cf="$CATALOG_DIR/$catalog.json"
+        [ -f "$cf" ] || die "catalog '$catalog' not found in $CATALOG_DIR"
+        cp "$cf" "$mf"
+      elif [ ! -f "$mf" ]; then printf '{}\n' > "$mf"; fi
+      # tuning
+      local tf="$TUNING_DIR/$name-proxy.env"
+      if [ -f "$CATALOG_DIR/$name.proxy.env" ] && [ ! -f "$tf" ]; then cp "$CATALOG_DIR/$name.proxy.env" "$tf"; fi
+      # write conf
+      local cf="$CONF_DIR/$name.conf"
+      {
+        echo "NAME=$name"
+        echo "PORT=$port"
+        echo "BASE=$base"
+        echo "KEYS=$kf"
+        echo "MODELS=$mf"
+        [ -f "$tf" ] && echo "TUNING=$tf"
+        echo "CREATED=$(date -u +%FT%TZ)"
+      } > "$cf"
+      ok "provider '$name' -> 127.0.0.1:$port  ($base)"
+      [ "$apply" = 1 ] && apply_provider "$name"
+      has_keys "$cf" && start_one "$cf" || say "next: shen-bank key add $name <key>"
+      ;;
+    rm)
+      local name="${1:-}"; [ -n "$name" ] || die "usage: shen-bank provider rm <name>"
+      local f; f=$(conf_by_name "$name") || die "unknown provider '$name'"
+      stop_one "$f"; rm -f "$f"
+      local cfg; cfg=$(cfg_path)
+      [ -f "$cfg" ] && NODE_OK && node "$EDITOR" remove "$cfg" "$name" 2>/dev/null
+      ok "provider '$name' removed (keys file kept at keys/$name.env)"
+      ;;
+    *) die "usage: shen-bank provider list|add|rm" ;;
+  esac
+}
+
+# ---------- key ----------
+cmd_key() {
+  local sub="${1:-list}"; shift || true
+  local name="${1:-}"; [ -n "$name" ] || die "usage: shen-bank key add|set|drop|list <provider> [keys...]"
+  shift || true
+  local f; f=$(conf_by_name "$name") || die "unknown provider '$name' (add it first)"
+  local kf; kf=$(ckeys "$f")
+  local cur; cur=$(sed -n 's/^KEYS="//; s/"$//p' "$kf" | head -1)
+  dedup() {
+    local out="" k
+    for k in $*; do
+      k=$(printf '%s' "$k" | tr -d ' "')
+      [ -z "$k" ] && continue
+      case ",$out," in *",$k,"*) continue ;; esac
+      out="${out:+$out,}$k"
+    done
+    printf '%s' "$out"
+  }
+  write_keys() { printf '# API keys for %s (rotation left->right)\nKEYS="%s"\n' "$name" "$1" > "$kf"; chmod 600 "$kf"; }
+  case "$sub" in
+    add)
+      local all; all=$(dedup ${cur//,/ } "$@")
+      write_keys "$all"
+      ok "$name: $(printf '%s' "$all" | tr ',' '\n' | grep -c .) key(s)"
+      cmd_restart "$name" >/dev/null 2>&1 ;;
+    set)
+      local all; all=$(dedup ${1//,/ })
+      write_keys "$all"
+      ok "$name: set to $(printf '%s' "$all" | tr ',' '\n' | grep -c .) key(s)"
+      cmd_restart "$name" >/dev/null 2>&1 ;;
+    drop)
+      local target="$1" out=""
+      [ -n "$target" ] || die "usage: shen-bank key drop <provider> <key>"
+      local k; for k in ${cur//,/ }; do [ "$k" = "$target" ] || out="${out:+$out,}$k"; done
+      write_keys "$out"
+      ok "$name: $(printf '%s' "$out" | tr ',' '\n' | grep -c .) key(s) left"
+      cmd_restart "$name" >/dev/null 2>&1 ;;
+    list)
+      local n; n=$(printf '%s' "$cur" | tr ',' '\n' | grep -c .)
+      printf '  %s: %s key(s)\n' "$name" "$n"
+      local k; for k in ${cur//,/ }; do printf '    - %s\n' "$(mask "$k")"; done ;;
+    *) die "usage: shen-bank key add|set|drop|list <provider> [keys...]" ;;
+  esac
+}
+
+# ---------- watchdog / doctor ----------
+cmd_watchdog() {
+  local f n p restarted=0
+  for f in $(confs); do
+    n=$(cname "$f"); p=$(cport "$f")
+    has_keys "$f" || continue
+    port_up "$p" && continue
+    echo "[$(date -u +%FT%TZ)] $n down on :$p -> restart" >> "$LOG_DIR/watchdog.log"
+    BANK_TUNING="$(ctune "$f")" BANK_LOG_DIR="$LOG_DIR" bash "$BIN_DIR/key-proxy-start.sh" "$n" "$p" "$(cbase "$f")" "$(ckeys "$f")" >> "$LOG_DIR/watchdog.log" 2>&1
+    restarted=$((restarted+1))
+  done
+  [ "$restarted" -gt 0 ] && termux-wake-lock 2>/dev/null
+  return 0
+}
+
+cmd_doctor() {
+  say "platform: $(plat)   node: $(NODE_OK && node -v || echo MISSING)"
+  say "kb home : $KB_HOME"
+  say "config  : $(cfg_path)"
+  [ -f "$(cfg_path)" ] && ok "opencode config found" || warn "opencode config missing (will be created on provider add)"
+  local f n p
+  for f in $(confs); do
+    n=$(cname "$f"); p=$(cport "$f")
+    has_keys "$f" && { port_up "$p" && ok "$n up (:$p)" || warn "$n DOWN (:$p)"; } || warn "$n has no keys"
+  done
+  command -v crontab >/dev/null 2>&1 && { crontab -l 2>/dev/null | grep -q shen-bank && ok "watchdog cron installed" || warn "watchdog cron missing"; } || warn "no crontab (watchdog runs on shell start only)"
+  grep -q 'shen-bank autostart' "$HOME/.bashrc" 2>/dev/null && ok "shell autostart installed" || warn "shell autostart missing"
+}
+
+# ---------- setup ----------
+cmd_setup() {
+  local src="$SRC_DIR"
+  say "installing into $KB_HOME (source: $src)"
+  CATALOG_DIR="$KB_HOME/catalog"
+  mkdir -p "$BIN_DIR" "$CONF_DIR" "$KEYS_DIR" "$MODELS_DIR" "$TUNING_DIR" "$LOG_DIR" "$STATE_DIR" "$CATALOG_DIR"
+  [ -d "$src/bin" ] && cp -f "$src/bin/"* "$BIN_DIR/" 2>/dev/null
+  [ -d "$src/lib" ] && mkdir -p "$KB_HOME/lib" && cp -f "$src/lib/"* "$KB_HOME/lib/" 2>/dev/null
+  [ -d "$src/catalog" ] && cp -f "$src/catalog/"* "$CATALOG_DIR/" 2>/dev/null
+  chmod 755 "$BIN_DIR"/* 2>/dev/null
+  chmod 755 "$KB_HOME/lib/jsonc-edit.js" 2>/dev/null
+  # rewrite shebangs for THIS host (Termux has no /usr/bin/env)
+  local bashp nodep f
+  bashp=$(command -v bash || echo /bin/bash)
+  nodep=$(command -v node || true)
+  for f in "$BIN_DIR"/*; do
+    case "$f" in *.js) [ -n "$nodep" ] && sed -i "1s|^#!.*|#!$nodep|" "$f" ;; *) sed -i "1s|^#!.*|#!$bashp|" "$f" ;; esac
+  done
+  [ -n "$nodep" ] && [ -f "$KB_HOME/lib/jsonc-edit.js" ] && sed -i "1s|^#!.*|#!$nodep|" "$KB_HOME/lib/jsonc-edit.js"
+  chmod 700 "$KEYS_DIR" "$KB_HOME" 2>/dev/null
+  find "$KEYS_DIR" -maxdepth 1 -type f -exec chmod 600 {} + 2>/dev/null
+  # PATH shim
+  mkdir -p "$HOME/.local/bin"
+  ln -sf "$BIN_DIR/shen-bank" "$HOME/.local/bin/shen-bank" 2>/dev/null
+  # familiar wrappers (delegate to the single CLI)
+  cat > "$HOME/.config/termux-proxies.sh" <<WRAP
+#!/usr/bin/env bash
+exec "$BIN_DIR/shen-bank" "\$@"
+WRAP
+  cat > "$HOME/.config/keybank.sh" <<WRAP
+#!/usr/bin/env bash
+S="$BIN_DIR/shen-bank"
+case "\${1:-}" in
+  add|set|drop|list) exec "\$S" key "\$@" ;;
+  health) exec "\$S" health ;;
+  restart) shift; exec "\$S" restart "\$@" ;;
+  providers) exec "\$S" provider list ;;
+  *) exec "\$S" "\$@" ;;
+esac
+WRAP
+  cat > "$HOME/.config/bank-watchdog.sh" <<WRAP
+#!/usr/bin/env bash
+exec "$BIN_DIR/shen-bank" watchdog
+WRAP
+  chmod +x "$HOME/.config/termux-proxies.sh" "$HOME/.config/keybank.sh" "$HOME/.config/bank-watchdog.sh"
+  # shell autostart
+  if ! grep -q 'shen-bank autostart' "$HOME/.bashrc" 2>/dev/null; then
+    cat >> "$HOME/.bashrc" <<EOF
+
+# >>> shen-bank autostart >>>
+if [ -x "$BIN_DIR/shen-bank" ]; then ( "$BIN_DIR/shen-bank" up >/dev/null 2>&1 & ); fi
+# <<< shen-bank autostart <<<
+EOF
+  fi
+  # watchdog cron
+  if [ "${SHEN_NO_CRON:-0}" != "1" ] && command -v crontab >/dev/null 2>&1; then
+    local line="*/5 * * * * $BIN_DIR/shen-bank watchdog >/dev/null 2>&1"
+    ( crontab -l 2>/dev/null | grep -v 'shen-bank watchdog' ; echo "$line" ) | timeout 15 crontab - 2>/dev/null && ok "watchdog cron: every 5 min"
+  else
+    warn "cron skipped (watchdog still runs on shell start)"
+  fi
+  ok "setup complete — next:"
+  cat <<EOF
+
+  shen-bank provider add <name> --base <https://api.example.com/v1> [--catalog <name>]
+  shen-bank key add <name> <API_KEY>
+  shen-bank health
+EOF
+}
+
+# ---------- main ----------
+main() {
+  local cmd="${1:-status}"; shift || true
+  case "$cmd" in
+    setup) cmd_setup ;;
+    up|start) cmd_up ;;
+    down|stop) cmd_down ;;
+    restart) cmd_restart "$@" ;;
+    status) cmd_status ;;
+    health) cmd_health ;;
+    provider) cmd_provider "$@" ;;
+    key|keys) cmd_key "$@" ;;
+    models) local s="${1:-sync}"; shift || true; case "$s" in sync) models_sync "$@" ;; *) die "usage: shen-bank models sync <provider> [context] [tools yes|no]" ;; esac ;;
+    watchdog) cmd_watchdog ;;
+    doctor) cmd_doctor ;;
+    log) local n="${1:-}" ; [ -n "$n" ] || die "usage: shen-bank log <provider>"; tail -n "${2:-40}" "$LOG_DIR/$n-proxy.log" ;;
+    version|--version) echo "shen-bank 1.0.0" ;;
+    -h|--help|help)
+      cat <<'EOF'
+shen-bank — key-bank manager for OpenCode
+
+  setup                     install/repair files, autostart, watchdog
+  provider add <n> --base <url> [--port P] [--catalog C|--models F] [--display T]
+  provider list|rm <n>
+  key add|set|drop|list <n> [keys...]
+  models sync <n> [context] [tools yes|no]
+  up | down | restart [n] | status | health | doctor
+  log <n> [lines] | watchdog | version
+EOF
+      ;;
+    *) die "unknown command '$cmd' (try: shen-bank help)" ;;
+  esac
+}
+main "$@"
